@@ -1,5 +1,6 @@
 -- ============================================================
 -- AOT AUTO NAPE SNAP & M1 (Toggle: V) + Screen Toast
+-- Original structure, enhanced functions
 -- ============================================================
 
 local Players = game:GetService("Players")
@@ -18,9 +19,12 @@ local AttackRange = 1000
 local AttackDelay = 0.15
 local lastAttack = 0
 local CurrentTarget = nil
+local DEBUG = true
+
+local function log(...) if DEBUG then print("[AOT]", ...) end end
 
 -- ============================================================
--- SCREEN TOAST UI
+-- SCREEN TOAST UI  (unchanged)
 -- ============================================================
 local ToastGui = Instance.new("ScreenGui")
 ToastGui.Name = "AOT_StatusToast"
@@ -49,7 +53,7 @@ ToastStroke.Parent = ToastFrame
 local StatusDot = Instance.new("Frame")
 StatusDot.Size = UDim2.new(0, 10, 0, 10)
 StatusDot.Position = UDim2.new(0, 15, 0.5, -5)
-StatusDot.BackgroundColor3 = Color3.fromRGB(255, 50, 50) -- Red default
+StatusDot.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
 StatusDot.BorderSizePixel = 0
 StatusDot.Parent = ToastFrame
 
@@ -68,21 +72,20 @@ ToastText.TextSize = 13
 ToastText.TextXAlignment = Enum.TextXAlignment.Left
 ToastText.Parent = ToastFrame
 
--- Function to update the Toast UI
 local function UpdateToast(isEnabled)
     if isEnabled then
         ToastText.Text = "Auto Nape: ON"
-        StatusDot.BackgroundColor3 = Color3.fromRGB(0, 255, 100) -- Green
+        StatusDot.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
         ToastStroke.Color = Color3.fromRGB(0, 255, 100)
     else
         ToastText.Text = "Auto Nape: OFF"
-        StatusDot.BackgroundColor3 = Color3.fromRGB(255, 50, 50) -- Red
+        StatusDot.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
         ToastStroke.Color = Color3.fromRGB(60, 60, 60)
     end
 end
 
 -- ============================================================
--- RAYFIELD UI
+-- RAYFIELD UI  (unchanged)
 -- ============================================================
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
@@ -105,9 +108,9 @@ MainTab:CreateKeybind({
     Flag = "NapeToggle",
     Callback = function()
         AutoFarmEnabled = not AutoFarmEnabled
-        UpdateToast(AutoFarmEnabled) -- Update the Toast UI
+        UpdateToast(AutoFarmEnabled)
         if not AutoFarmEnabled then CurrentTarget = nil end
-        print("Auto Nape Farm: " .. tostring(AutoFarmEnabled))
+        log("Auto Nape:", AutoFarmEnabled)
     end,
 })
 
@@ -116,56 +119,104 @@ MainTab:CreateButton({
     Callback = function()
         AutoFarmEnabled = false
         CurrentTarget = nil
-        pcall(function() ToastGui:Destroy() end) -- Destroy Toast on terminate
+        pcall(function() ToastGui:Destroy() end)
         Rayfield:Destroy()
     end,
 })
 
 -- ============================================================
--- LOGIC FUNCTIONS
+-- LOGIC FUNCTIONS (enhanced)
 -- ============================================================
 
-local function findNape(titan)
-    local napeNames = {"Nape", "Neck", "WeakPoint", "Weakspot", "Torso", "UpperTorso"}
-    for _, name in ipairs(napeNames) do
-        local part = titan:FindFirstChild(name, true)
-        if part then return part end
+-- Search candidate folders by name, or scan whole Workspace for titans
+local function getTitanFolders()
+    local folders = {}
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        if obj:IsA("Folder") or obj:IsA("Model") then
+            local n = obj.Name:lower()
+            if n:find("titan") or n:find("enem") or n:find("mob") or n:find("aot") then
+                table.insert(folders, obj)
+            end
+        end
     end
-    return titan:FindFirstChild("Head") or titan:FindFirstChild("HumanoidRootPart")
+    return folders
 end
 
+-- findNape: checks many names, then scans for any BasePart with nape/weak in name
+local function findNape(titan)
+    local napeNames = {
+        "Nape", "Neck", "WeakPoint", "Weakspot", "Weakpoint",
+        "Weak_Point", "NaPe", "NapeHitbox", "WeakSpot",
+        "Torso", "UpperTorso", "Back"
+    }
+    for _, name in ipairs(napeNames) do
+        local part = titan:FindFirstChild(name, true)
+        if part and part:IsA("BasePart") then return part end
+    end
+    -- scan all BaseParts for nape/weak
+    for _, d in ipairs(titan:GetDescendants()) do
+        if d:IsA("BasePart") then
+            local n = d.Name:lower()
+            if n:find("nape") or n:find("weak") then return d end
+        end
+    end
+    -- fallbacks
+    return titan:FindFirstChild("Head", true)
+        or titan:FindFirstChild("HumanoidRootPart", true)
+        or titan.PrimaryPart
+end
+
+-- IsTitanDead: also checks Health Value and Died bool anywhere
 local function IsTitanDead(titan)
     if not titan or not titan.Parent then return true end
     local humanoid = titan:FindFirstChildOfClass("Humanoid")
-    if not humanoid or humanoid.Health <= 0 then return true end
-    
-    local main = titan:FindFirstChild("Main")
+    if humanoid and humanoid.Health <= 0 then return true end
+
+    local main = titan:FindFirstChild("Main", true)
     if main then
-        local diedValue = main:FindFirstChild("Died")
-        if diedValue and diedValue:IsA("BoolValue") and diedValue.Value == true then
-            return true
-        end
+        local died = main:FindFirstChild("Died", true)
+        if died and died:IsA("BoolValue") and died.Value then return true end
     end
+
+    local hp = titan:FindFirstChild("Health", true)
+    if hp and (hp:IsA("NumberValue") or hp:IsA("IntValue")) and hp.Value <= 0 then
+        return true
+    end
+
+    -- if no humanoid at all and no health value, treat as alive (some games)
     return false
 end
 
+-- SimulateM1: multi-method, logs which worked
 local function SimulateM1()
     local character = player.Character
     if not character then return end
 
-    if mouse1click then
-        pcall(function() mouse1click() end)
+    local methods = {}
+
+    if type(mouse1click) == "function" then
+        local ok = pcall(mouse1click)
+        table.insert(methods, "mouse1click=" .. tostring(ok))
     end
 
-    pcall(function()
+    local vOk = pcall(function()
         VirtualUser:CaptureController()
         VirtualUser:ClickButton1(Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2))
     end)
+    table.insert(methods, "VirtualUser=" .. tostring(vOk))
+
+    if type(mouse1press) == "function" and type(mouse1release) == "function" then
+        pcall(function() mouse1press(); mouse1release() end)
+        table.insert(methods, "mouse1press/release")
+    end
 
     local tool = character:FindFirstChildOfClass("Tool")
     if tool then
-        pcall(function() tool:Activate() end)
+        local tOk = pcall(function() tool:Activate() end)
+        table.insert(methods, "Tool=" .. tostring(tOk))
     end
+
+    log("M1:", table.concat(methods, ", "))
 end
 
 -- ============================================================
@@ -174,56 +225,46 @@ end
 RunService.Heartbeat:Connect(function()
     if not AutoFarmEnabled then return end
     if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
-    
-    -- Check if target died
+
     if CurrentTarget and IsTitanDead(CurrentTarget) then
         CurrentTarget = nil
-        task.wait(0.15) 
+        task.wait(0.15)
     end
-    
-    -- Find new target
+
     if not CurrentTarget then
         local myRoot = player.Character.HumanoidRootPart
         local closestTitan = nil
         local minDistance = AttackRange
-        
-        local folders = {
-            Workspace:FindFirstChild("Titans"),
-            Workspace:FindFirstChild("Enemies"),
-            Workspace:FindFirstChild("Mobs")
-        }
-        
+        local folders = getTitanFolders()
+        log("Scanning folders:", #folders, "titans")
+
         for _, folder in ipairs(folders) do
-            if folder then
-                for _, titan in ipairs(folder:GetChildren()) do
-                    if titan:IsA("Model") and not IsTitanDead(titan) then
-                        local nape = findNape(titan)
-                        if nape then
-                            local distance = (myRoot.Position - nape.Position).Magnitude
-                            if distance <= minDistance then
-                                closestTitan = titan
-                                minDistance = distance
-                            end
+            for _, titan in ipairs(folder:GetChildren()) do
+                if titan:IsA("Model") and not IsTitanDead(titan) then
+                    local nape = findNape(titan)
+                    if nape then
+                        local distance = (myRoot.Position - nape.Position).Magnitude
+                        if distance <= minDistance then
+                            closestTitan = titan
+                            minDistance = distance
                         end
                     end
                 end
             end
         end
         CurrentTarget = closestTitan
+        if CurrentTarget then log("Target:", CurrentTarget.Name, "dist:", minDistance) end
     end
-    
-    -- Attack target
+
     if CurrentTarget then
         if tick() - lastAttack < AttackDelay then return end
-        
+
         local nape = findNape(CurrentTarget)
         local myRoot = player.Character:FindFirstChild("HumanoidRootPart")
-        
+
         if nape and myRoot then
-            -- Orient and teleport
             local lookDirection = (nape.Position - myRoot.Position).Unit
             myRoot.CFrame = CFrame.lookAt(nape.Position + (lookDirection * -2), nape.Position)
-            
             SimulateM1()
             lastAttack = tick()
         else
@@ -232,4 +273,4 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
-print("✅ Auto Nape Snap with Toast UI Loaded. Press V.")
+print("✅ Auto Nape Snap Loaded. Press V.")
