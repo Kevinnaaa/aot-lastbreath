@@ -1,5 +1,5 @@
 -- ============================================================
--- AOT AUTO NAPE SNAP & M1 (Toggle: V) + Screen Toast
+-- AOT AUTO NAPE SNAP & M1 (Toggle: V) + Screen Toast + Anti-AFK
 -- Original structure, enhanced functions
 -- ============================================================
 
@@ -22,6 +22,16 @@ local CurrentTarget = nil
 local DEBUG = true
 
 local function log(...) if DEBUG then print("[AOT]", ...) end end
+
+-- ============================================================
+-- AUTO ANTI-AFK (ALWAYS ON)
+-- ============================================================
+player.Idled:Connect(function()
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+end)
 
 -- ============================================================
 -- SCREEN TOAST UI  (unchanged)
@@ -271,4 +281,5 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
-print("✅ Auto Nape Snap Loaded. Press V.")
+print("✅ Auto Nape Snap + Anti-AFK Loaded. Press V.")
+print("✅ Script by QueezZy123")
