@@ -94,8 +94,6 @@ local Window = Rayfield:CreateWindow({
     LoadingTitle = "Loading Snap...",
     LoadingSubtitle = "Press V to Toggle",
     ConfigurationSaving = { Enabled = false },
-    Discord = { Enabled = false },
-    KeySystem = false,
 })
 
 local MainTab = Window:CreateTab("Combat", nil)
