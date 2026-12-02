@@ -16,7 +16,7 @@ local CoreGui = game:GetService("CoreGui")
 -- State
 local AutoFarmEnabled = false
 local AttackRange = 1000
-local AttackDelay = 0.15
+local AttackDelay = 0.05
 local lastAttack = 0
 local CurrentTarget = nil
 local DEBUG = true
