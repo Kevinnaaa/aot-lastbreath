@@ -16,7 +16,7 @@ local CoreGui = game:GetService("CoreGui")
 -- State
 local AutoFarmEnabled = false
 local AttackRange = 1000
-local AttackDelay = 0.05
+local AttackDelay = 0.10
 local lastAttack = 0
 local CurrentTarget = nil
 local DEBUG = true
@@ -103,7 +103,6 @@ local Window = Rayfield:CreateWindow({
     Name = "AOT Nape Snap",
     LoadingTitle = "Loading Snap...",
     LoadingSubtitle = "Press V to Toggle",
-    ConfigurationSaving = { Enabled = false },
 })
 
 local MainTab = Window:CreateTab("Combat", nil)
