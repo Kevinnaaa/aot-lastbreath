@@ -19,9 +19,6 @@ local AttackRange = 1000
 local AttackDelay = 0.10
 local lastAttack = 0
 local CurrentTarget = nil
-local DEBUG = true
-
-local function log(...) if DEBUG then print("[AOT]", ...) end end
 
 -- ============================================================
 -- AUTO ANTI-AFK (ALWAYS ON)
@@ -117,7 +114,6 @@ MainTab:CreateKeybind({
         AutoFarmEnabled = not AutoFarmEnabled
         UpdateToast(AutoFarmEnabled)
         if not AutoFarmEnabled then CurrentTarget = nil end
-        log("Auto Nape:", AutoFarmEnabled)
     end,
 })
 
@@ -194,36 +190,28 @@ local function IsTitanDead(titan)
     return false
 end
 
--- SimulateM1: multi-method, logs which worked
+-- SimulateM1: multi-method
 local function SimulateM1()
     local character = player.Character
     if not character then return end
 
-    local methods = {}
-
     if type(mouse1click) == "function" then
-        local ok = pcall(mouse1click)
-        table.insert(methods, "mouse1click=" .. tostring(ok))
+        pcall(mouse1click)
     end
 
-    local vOk = pcall(function()
+    pcall(function()
         VirtualUser:CaptureController()
         VirtualUser:ClickButton1(Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2))
     end)
-    table.insert(methods, "VirtualUser=" .. tostring(vOk))
 
     if type(mouse1press) == "function" and type(mouse1release) == "function" then
         pcall(function() mouse1press(); mouse1release() end)
-        table.insert(methods, "mouse1press/release")
     end
 
     local tool = character:FindFirstChildOfClass("Tool")
     if tool then
-        local tOk = pcall(function() tool:Activate() end)
-        table.insert(methods, "Tool=" .. tostring(tOk))
+        pcall(function() tool:Activate() end)
     end
-
-    log("M1:", table.concat(methods, ", "))
 end
 
 -- ============================================================
@@ -243,7 +231,6 @@ RunService.Heartbeat:Connect(function()
         local closestTitan = nil
         local minDistance = AttackRange
         local folders = getTitanFolders()
-        log("Scanning folders:", #folders, "titans")
 
         for _, folder in ipairs(folders) do
             for _, titan in ipairs(folder:GetChildren()) do
@@ -260,7 +247,6 @@ RunService.Heartbeat:Connect(function()
             end
         end
         CurrentTarget = closestTitan
-        if CurrentTarget then log("Target:", CurrentTarget.Name, "dist:", minDistance) end
     end
 
     if CurrentTarget then
