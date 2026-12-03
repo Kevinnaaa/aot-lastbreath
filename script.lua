@@ -19,9 +19,6 @@ local AttackRange = 1000
 local AttackDelay = 0.10
 local lastAttack = 0
 local CurrentTarget = nil
-local DEBUG = true
-
-local function log(...) if DEBUG then print("[AOT]", ...) end end
 
 -- ============================================================
 -- AUTO ANTI-AFK (ALWAYS ON)
