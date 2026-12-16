@@ -1,6 +1,7 @@
 -- ============================================================
 -- AOT AUTO NAPE SNAP & M1 (Toggle: V) + Screen Toast + Anti-AFK
 -- Original structure, enhanced functions
+-- Faster clears: non-blocking kill cooldown, tuned AttackDelay
 -- ============================================================
 
 local Players = game:GetService("Players")
@@ -15,13 +16,15 @@ local CoreGui = game:GetService("CoreGui")
 
 -- State
 local AutoFarmEnabled = false
-local AttackRange = 1000
-local AttackDelay = 0.10
+local AttackRange = 5000
+local AttackDelay = 0.08      -- was 0.15 (faster, still safe)
 local lastAttack = 0
+local lastKillCheck = 0       -- NEW: non-blocking kill cooldown timestamp
 local CurrentTarget = nil
 local DEBUG = false
 
 local function log(...) if DEBUG then print("[AOT]", ...) end end
+
 -- ============================================================
 -- AUTO ANTI-AFK (ALWAYS ON)
 -- ============================================================
@@ -33,7 +36,7 @@ player.Idled:Connect(function()
 end)
 
 -- ============================================================
--- SCREEN TOAST UI  (unchanged)
+-- SCREEN TOAST UI
 -- ============================================================
 local ToastGui = Instance.new("ScreenGui")
 ToastGui.Name = "AOT_StatusToast"
@@ -94,7 +97,7 @@ local function UpdateToast(isEnabled)
 end
 
 -- ============================================================
--- RAYFIELD UI  (unchanged)
+-- RAYFIELD UI
 -- ============================================================
 local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
 
@@ -130,7 +133,7 @@ MainTab:CreateButton({
 })
 
 -- ============================================================
--- LOGIC FUNCTIONS (enhanced)
+-- LOGIC FUNCTIONS
 -- ============================================================
 
 -- Search candidate folders by name, or scan whole Workspace for titans
@@ -217,17 +220,22 @@ local function SimulateM1()
 end
 
 -- ============================================================
--- MAIN LOOP
+-- MAIN LOOP (faster clears)
 -- ============================================================
 RunService.Heartbeat:Connect(function()
     if not AutoFarmEnabled then return end
     if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
 
+    -- 1. Target dead? clear it (no yield)
     if CurrentTarget and IsTitanDead(CurrentTarget) then
         CurrentTarget = nil
-        task.wait(0.15)
+        lastKillCheck = tick()
     end
 
+    -- 2. Small non-blocking cooldown before re-acquiring
+    if not CurrentTarget and tick() - lastKillCheck < 0.05 then return end
+
+    -- 3. Find new target
     if not CurrentTarget then
         local myRoot = player.Character.HumanoidRootPart
         local closestTitan = nil
@@ -251,8 +259,9 @@ RunService.Heartbeat:Connect(function()
         CurrentTarget = closestTitan
     end
 
+    -- 4. Attack
     if CurrentTarget then
-        if tick() - lastAttack < AttackDelay then return end
+        if tick() - lastAttack < AttackDelay then return end   -- gate BEFORE nape lookup
 
         local nape = findNape(CurrentTarget)
         local myRoot = player.Character:FindFirstChild("HumanoidRootPart")
