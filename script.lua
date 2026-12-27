@@ -1,9 +1,3 @@
--- ============================================================
--- AOT AUTO NAPE SNAP & M1 (Toggle: V) + Screen Toast + Anti-AFK
--- Original structure, enhanced functions
--- Faster clears: non-blocking kill cooldown, tuned AttackDelay
--- ============================================================
-
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -17,10 +11,12 @@ local CoreGui = game:GetService("CoreGui")
 -- State
 local AutoFarmEnabled = false
 local AttackRange = 5000
-local AttackDelay = 0.08      -- was 0.15 (faster, still safe)
+local AttackDelay = 0.02        -- attack cadence (separate from snap)
+local AcquireInterval = 0.05    -- how often to rescan for targets
 local lastAttack = 0
-local lastKillCheck = 0       -- NEW: non-blocking kill cooldown timestamp
+local lastAcquire = 0
 local CurrentTarget = nil
+local CachedNape = nil
 local DEBUG = false
 
 local function log(...) if DEBUG then print("[AOT]", ...) end end
@@ -45,54 +41,26 @@ ToastGui.IgnoreGuiInset = true
 ToastGui.DisplayOrder = 100
 ToastGui.Parent = CoreGui
 
-local ToastFrame = Instance.new("Frame")
-ToastFrame.Size = UDim2.new(0, 200, 0, 35)
-ToastFrame.Position = UDim2.new(0.5, -100, 0, 30)
-ToastFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
-ToastFrame.BackgroundTransparency = 0.2
-ToastFrame.BorderSizePixel = 0
-ToastFrame.Parent = ToastGui
-
-local ToastCorner = Instance.new("UICorner")
-ToastCorner.CornerRadius = UDim.new(1, 0)
-ToastCorner.Parent = ToastFrame
-
-local ToastStroke = Instance.new("UIStroke")
-ToastStroke.Color = Color3.fromRGB(60, 60, 60)
-ToastStroke.Thickness = 1
-ToastStroke.Parent = ToastFrame
-
-local StatusDot = Instance.new("Frame")
-StatusDot.Size = UDim2.new(0, 10, 0, 10)
-StatusDot.Position = UDim2.new(0, 15, 0.5, -5)
-StatusDot.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-StatusDot.BorderSizePixel = 0
-StatusDot.Parent = ToastFrame
-
-local DotCorner = Instance.new("UICorner")
-DotCorner.CornerRadius = UDim.new(1, 0)
-DotCorner.Parent = StatusDot
-
 local ToastText = Instance.new("TextLabel")
-ToastText.Size = UDim2.new(1, -40, 1, 0)
-ToastText.Position = UDim2.new(0, 30, 0, 0)
+ToastText.Size = UDim2.new(0, 200, 0, 35)
+ToastText.Position = UDim2.new(0.5, -100, 0, 30)
 ToastText.BackgroundTransparency = 1
 ToastText.Text = "Auto Nape: OFF"
-ToastText.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToastText.TextColor3 = Color3.fromRGB(255, 60, 60)
 ToastText.Font = Enum.Font.GothamBold
-ToastText.TextSize = 13
-ToastText.TextXAlignment = Enum.TextXAlignment.Left
-ToastText.Parent = ToastFrame
+ToastText.TextSize = 16
+ToastText.TextXAlignment = Enum.TextXAlignment.Center
+ToastText.TextStrokeTransparency = 0.3
+ToastText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+ToastText.Parent = ToastGui
 
 local function UpdateToast(isEnabled)
     if isEnabled then
         ToastText.Text = "Auto Nape: ON"
-        StatusDot.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
-        ToastStroke.Color = Color3.fromRGB(0, 255, 100)
+        ToastText.TextColor3 = Color3.fromRGB(0, 255, 100)
     else
         ToastText.Text = "Auto Nape: OFF"
-        StatusDot.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
-        ToastStroke.Color = Color3.fromRGB(60, 60, 60)
+        ToastText.TextColor3 = Color3.fromRGB(255, 60, 60)
     end
 end
 
@@ -118,7 +86,10 @@ MainTab:CreateKeybind({
     Callback = function()
         AutoFarmEnabled = not AutoFarmEnabled
         UpdateToast(AutoFarmEnabled)
-        if not AutoFarmEnabled then CurrentTarget = nil end
+        if not AutoFarmEnabled then
+            CurrentTarget = nil
+            CachedNape = nil
+        end
     end,
 })
 
@@ -127,6 +98,7 @@ MainTab:CreateButton({
     Callback = function()
         AutoFarmEnabled = false
         CurrentTarget = nil
+        CachedNape = nil
         pcall(function() ToastGui:Destroy() end)
         Rayfield:Destroy()
     end,
@@ -136,7 +108,6 @@ MainTab:CreateButton({
 -- LOGIC FUNCTIONS
 -- ============================================================
 
--- Search candidate folders by name, or scan whole Workspace for titans
 local function getTitanFolders()
     local folders = {}
     for _, obj in ipairs(Workspace:GetChildren()) do
@@ -150,7 +121,6 @@ local function getTitanFolders()
     return folders
 end
 
--- findNape: checks many names, then scans for any BasePart with nape/weak in name
 local function findNape(titan)
     local napeNames = {
         "Nape", "Neck", "WeakPoint", "Weakspot", "Weakpoint",
@@ -161,20 +131,17 @@ local function findNape(titan)
         local part = titan:FindFirstChild(name, true)
         if part and part:IsA("BasePart") then return part end
     end
-    -- scan all BaseParts for nape/weak
     for _, d in ipairs(titan:GetDescendants()) do
         if d:IsA("BasePart") then
             local n = d.Name:lower()
             if n:find("nape") or n:find("weak") then return d end
         end
     end
-    -- fallbacks
     return titan:FindFirstChild("Head", true)
         or titan:FindFirstChild("HumanoidRootPart", true)
         or titan.PrimaryPart
 end
 
--- IsTitanDead: also checks Health Value and Died bool anywhere
 local function IsTitanDead(titan)
     if not titan or not titan.Parent then return true end
     local humanoid = titan:FindFirstChildOfClass("Humanoid")
@@ -191,11 +158,9 @@ local function IsTitanDead(titan)
         return true
     end
 
-    -- if no humanoid at all and no health value, treat as alive (some games)
     return false
 end
 
--- SimulateM1: multi-method
 local function SimulateM1()
     local character = player.Character
     if not character then return end
@@ -220,59 +185,70 @@ local function SimulateM1()
 end
 
 -- ============================================================
--- MAIN LOOP (faster clears)
+-- MAIN LOOP
 -- ============================================================
 RunService.Heartbeat:Connect(function()
     if not AutoFarmEnabled then return end
-    if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
+    local character = player.Character
+    if not character then return end
+    local myRoot = character:FindFirstChild("HumanoidRootPart")
+    if not myRoot then return end
 
-    -- 1. Target dead? clear it (no yield)
+    -- 1. Target dead? clear it
     if CurrentTarget and IsTitanDead(CurrentTarget) then
         CurrentTarget = nil
-        lastKillCheck = tick()
+        CachedNape = nil
     end
 
-    -- 2. Small non-blocking cooldown before re-acquiring
-    if not CurrentTarget and tick() - lastKillCheck < 0.05 then return end
-
-    -- 3. Find new target
-    if not CurrentTarget then
-        local myRoot = player.Character.HumanoidRootPart
+    -- 2. Rescan for target on interval (or if we have none)
+    local now = tick()
+    if (not CurrentTarget) and (now - lastAcquire >= AcquireInterval) then
+        lastAcquire = now
         local closestTitan = nil
+        local closestNape = nil
         local minDistance = AttackRange
-        local folders = getTitanFolders()
 
-        for _, folder in ipairs(folders) do
+        for _, folder in ipairs(getTitanFolders()) do
             for _, titan in ipairs(folder:GetChildren()) do
                 if titan:IsA("Model") and not IsTitanDead(titan) then
                     local nape = findNape(titan)
                     if nape then
-                        local distance = (myRoot.Position - nape.Position).Magnitude
-                        if distance <= minDistance then
+                        local d = (myRoot.Position - nape.Position).Magnitude
+                        if d <= minDistance then
                             closestTitan = titan
-                            minDistance = distance
+                            closestNape = nape
+                            minDistance = d
                         end
                     end
                 end
             end
         end
+
         CurrentTarget = closestTitan
+        CachedNape = closestNape
     end
 
-    -- 4. Attack
+    -- 3. Snap + attack
     if CurrentTarget then
-        if tick() - lastAttack < AttackDelay then return end   -- gate BEFORE nape lookup
-
-        local nape = findNape(CurrentTarget)
-        local myRoot = player.Character:FindFirstChild("HumanoidRootPart")
+        local nape = CachedNape
+        if not nape or not nape.Parent then
+            nape = findNape(CurrentTarget)
+            CachedNape = nape
+        end
 
         if nape and myRoot then
+            -- SNAP every frame (frame-rate bound, not AttackDelay bound)
             local lookDirection = (nape.Position - myRoot.Position).Unit
             myRoot.CFrame = CFrame.lookAt(nape.Position + (lookDirection * -2), nape.Position)
-            SimulateM1()
-            lastAttack = tick()
+
+            -- ATTACK on its own cadence
+            if now - lastAttack >= AttackDelay then
+                SimulateM1()
+                lastAttack = now
+            end
         else
             CurrentTarget = nil
+            CachedNape = nil
         end
     end
 end)
